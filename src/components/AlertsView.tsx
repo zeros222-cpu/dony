@@ -73,8 +73,8 @@ export function AlertsView({
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50">
-      <div className="max-w-6xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+    <div className="h-full overflow-y-auto bg-slate-50 pb-20 lg:pb-8">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8">
         {/* Left Column: Chronological Alert History */}
         <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
           <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
