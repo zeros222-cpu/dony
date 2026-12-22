@@ -36,18 +36,28 @@ export function AlertsView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  function normalizeNtfyTopic(raw: string): string {
+    return raw
+      .trim()
+      .replace(/^https?:\/\/ntfy\.sh\//i, '')
+      .replace(/^ntfy\.sh\//i, '')
+      .replace(/^\/+|\/+$/g, '');
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     setFeedback(null);
     try {
+      const cleanedTopic = normalizeNtfyTopic(ntfyTopic);
+      setNtfyTopic(cleanedTopic);
       await onSaveNotifications({
         telegramEnabled,
         telegramBotToken: telegramBotToken.trim(),
         telegramChatId: telegramChatId.trim(),
         ntfyEnabled,
-        ntfyTopic: ntfyTopic.trim(),
+        ntfyTopic: cleanedTopic,
       });
       setTelegramBotToken('');
       setFeedback('알림 채널 설정을 저장했습니다.');
@@ -63,6 +73,26 @@ export function AlertsView({
     setError(null);
     setFeedback(null);
     try {
+      const cleanedTopic = normalizeNtfyTopic(ntfyTopic);
+      setNtfyTopic(cleanedTopic);
+      const hasUnsavedChanges =
+        telegramEnabled !== notifications.telegramEnabled ||
+        telegramChatId.trim() !== notifications.telegramChatId ||
+        telegramBotToken.trim().length > 0 ||
+        ntfyEnabled !== notifications.ntfyEnabled ||
+        cleanedTopic !== notifications.ntfyTopic;
+
+      if (hasUnsavedChanges) {
+        await onSaveNotifications({
+          telegramEnabled,
+          telegramBotToken: telegramBotToken.trim(),
+          telegramChatId: telegramChatId.trim(),
+          ntfyEnabled,
+          ntfyTopic: cleanedTopic,
+        });
+        setTelegramBotToken('');
+      }
+
       const channels = await onTestNotification();
       setFeedback(`테스트 발송 결과: ${channels.join(', ')}`);
     } catch (err) {

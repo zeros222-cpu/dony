@@ -609,24 +609,27 @@ async function dispatchExternalAlert(title: string, message: string): Promise<st
 
   if (n.ntfyEnabled && NTFY_TOPIC_RE.test(ntfyTopic)) {
     try {
-      const url = new URL(`https://ntfy.sh/${encodeURIComponent(ntfyTopic)}`);
-      const resp = await fetch(url.toString(), {
+      const resp = await fetch('https://ntfy.sh', {
         method: 'POST',
         headers: {
-          Title: title,
-          Priority: 'high',
-          Tags: 'house,round_pushpin',
+          'Content-Type': 'application/json; charset=utf-8',
         },
-        body: message,
-        signal: AbortSignal.timeout(5000),
+        body: JSON.stringify({
+          topic: ntfyTopic,
+          title,
+          message,
+          priority: 4,
+          tags: ['house', 'round_pushpin'],
+        }),
+        signal: AbortSignal.timeout(8000),
       });
       if (resp.ok) {
         delivered.push('ntfy 푸시');
       } else {
-        delivered.push('ntfy 실패');
+        delivered.push(`ntfy 실패 (HTTP ${resp.status})`);
       }
     } catch {
-      delivered.push('ntfy 실패');
+      delivered.push('ntfy 실패 (네트워크 오류)');
     }
   }
 
@@ -1149,7 +1152,11 @@ async function startServer(): Promise<void> {
     const ntfyEnabled = Boolean(req.body?.ntfyEnabled);
     const telegramChatId = typeof req.body?.telegramChatId === 'string' ? req.body.telegramChatId.trim() : '';
     const telegramBotToken = typeof req.body?.telegramBotToken === 'string' ? req.body.telegramBotToken.trim() : '';
-    const ntfyTopic = typeof req.body?.ntfyTopic === 'string' ? req.body.ntfyTopic.trim() : '';
+    const rawNtfyTopic = typeof req.body?.ntfyTopic === 'string' ? req.body.ntfyTopic.trim() : '';
+    const ntfyTopic = rawNtfyTopic
+      .replace(/^https?:\/\/ntfy\.sh\//i, '')
+      .replace(/^ntfy\.sh\//i, '')
+      .replace(/^\/+|\/+$/g, '');
 
     if (telegramEnabled) {
       const effectiveToken = telegramBotToken || store.notifications.telegramBotToken || (process.env.TELEGRAM_BOT_TOKEN || '').trim();
