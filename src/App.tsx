@@ -692,13 +692,21 @@ export default function App() {
                         </div>
 
                         {member.lastLocation && (
-                          <div className="mt-2 pl-12 flex items-center gap-2 text-xs text-slate-500 tabular-nums">
+                          <div className="mt-2 pl-12 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 tabular-nums">
                             <span>{formatRelativeTime(member.lastLocation.timestamp)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {member.lastLocation.source === 'owntracks'
+                                ? 'OwnTracks'
+                                : member.lastLocation.source === 'browser'
+                                  ? '브라우저'
+                                  : '테스트'}
+                            </span>
                             <span aria-hidden="true">·</span>
                             <span>
                               배터리{' '}
                               {typeof member.lastLocation.battery === 'number'
-                                ? `${member.lastLocation.battery}%`
+                                ? `${member.lastLocation.battery}%${member.lastLocation.batteryCharging ? ' 충전 중' : ''}`
                                 : '-'}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -739,7 +747,7 @@ export default function App() {
                         }}
                         className="w-4 h-4 rounded border-slate-300 text-teal-700 disabled:opacity-40"
                       />
-                      5분마다 자동 GPS 전송 (화면 켜짐 시)
+                      5분마다 브라우저 전송 (OwnTracks 미설치 기기용)
                     </label>
                     <button
                       type="button"
@@ -1027,6 +1035,7 @@ export default function App() {
               owntracksToken={state.owntracksToken}
               members={state.members}
               geofences={state.geofences}
+              recentOwnTracksPackets={state.recentOwnTracksPackets || []}
               onRotateToken={async () => {
                 try {
                   const resp = (await authFetch('/api/owntracks/rotate-token', {

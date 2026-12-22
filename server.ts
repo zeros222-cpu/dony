@@ -14,6 +14,7 @@ import type {
   MapUsageGuard,
   MemberRole,
   NotificationSettingsView,
+  OwnTracksPacketSummary,
 } from './src/types.ts';
 
 interface StoredNotificationSettings {
@@ -66,6 +67,8 @@ const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{3,64}$/;
 const SAFE_HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 const sessions = new Map<string, { createdAt: number; expiresAt: number }>();
+const recentOwnTracksPackets: OwnTracksPacketSummary[] = [];
+const MAX_RECENT_OWNTRACKS_PACKETS = 8;
 
 function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -571,6 +574,7 @@ function buildDashboardState(req: Request): DashboardState {
     owntracksToken: getActiveOwnTracksToken(),
     serverOriginHint: originHint,
     mapUsage: syncMapUsageMonth(),
+    recentOwnTracksPackets: [...recentOwnTracksPackets],
   };
 }
 
@@ -844,6 +848,14 @@ async function startServer(): Promise<void> {
         (candidateName && m.name.toLowerCase() === candidateName.toLowerCase())
     );
 
+    // OwnTracks mobile apps cap Tracker ID (tid) at 2 chars; match unique prefix if user registered a 3-4 char TID
+    if (!member && rawTid.length === 2) {
+      const prefixMatches = store.members.filter((m) => m.tid.toUpperCase().startsWith(rawTid));
+      if (prefixMatches.length === 1) {
+        member = prefixMatches[0];
+      }
+    }
+
     if (!member) {
       if (store.members.length >= 20) {
         res.status(400).json({ error: '최대 등록 가능한 구성원 수(20명)를 초과했습니다.' });
@@ -876,17 +888,37 @@ async function startServer(): Promise<void> {
       return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : undefined;
     };
 
+    const rawBatt = payload.batt ?? payload.battery;
+    const battery = parseOptionalInt(rawBatt, 0, 100);
+    const batteryCharging = Number(payload.bs) === 2 ? true : undefined;
+    const accuracy = parseOptionalInt(payload.acc, 0, 10000);
+
     const point: LocationPoint = {
       lat,
       lng,
       timestamp,
-      battery: parseOptionalInt(payload.batt, 0, 100),
-      accuracy: parseOptionalInt(payload.acc, 0, 10000),
+      battery,
+      batteryCharging,
+      accuracy,
       speedKmh: parseOptionalInt(payload.vel, 0, 400),
       source: 'owntracks',
     };
 
     await ingestMemberLocation(member, point);
+
+    recentOwnTracksPackets.unshift({
+      receivedAt: new Date().toISOString(),
+      tid: rawTid || member.tid,
+      memberName: member.name,
+      battery,
+      charging: batteryCharging,
+      accuracy,
+      hasBattField: rawBatt !== undefined && rawBatt !== null && rawBatt !== '',
+    });
+    if (recentOwnTracksPackets.length > MAX_RECENT_OWNTRACKS_PACKETS) {
+      recentOwnTracksPackets.length = MAX_RECENT_OWNTRACKS_PACKETS;
+    }
+
     // OwnTracks HTTP client expects an empty JSON array [] or array of commands/locations
     res.json([]);
   });

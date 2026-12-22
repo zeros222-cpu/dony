@@ -6,8 +6,19 @@ export interface LocationPoint {
   timestamp: string;
   accuracy?: number;
   battery?: number;
+  batteryCharging?: boolean;
   speedKmh?: number;
   source: 'owntracks' | 'browser' | 'simulation';
+}
+
+export interface OwnTracksPacketSummary {
+  receivedAt: string;
+  tid: string;
+  memberName: string;
+  battery?: number;
+  charging?: boolean;
+  accuracy?: number;
+  hasBattField: boolean;
 }
 
 export interface FamilyMember {
@@ -81,4 +92,5 @@ export interface DashboardState {
   owntracksToken: string;
   serverOriginHint: string;
   mapUsage: MapUsageGuard;
+  recentOwnTracksPackets: OwnTracksPacketSummary[];
 }

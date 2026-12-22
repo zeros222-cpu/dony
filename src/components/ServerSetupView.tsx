@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Check, Copy, RefreshCw, Send, Shield, Terminal } from 'lucide-react';
-import type { FamilyMember, GeofenceZone } from '../types';
+import type { FamilyMember, GeofenceZone, OwnTracksPacketSummary } from '../types';
 
 interface ServerSetupViewProps {
   serverOriginHint: string;
   owntracksToken: string;
   members: FamilyMember[];
   geofences: GeofenceZone[];
+  recentOwnTracksPackets: OwnTracksPacketSummary[];
   onRotateToken: () => Promise<void>;
   onAfterOwnTracksTest: () => Promise<void>;
 }
@@ -16,6 +17,7 @@ export function ServerSetupView({
   owntracksToken,
   members,
   geofences,
+  recentOwnTracksPackets,
   onRotateToken,
   onAfterOwnTracksTest,
 }: ServerSetupViewProps) {
@@ -201,17 +203,55 @@ cloudflared tunnel --url http://localhost:3001`;
               <div className="font-semibold text-slate-900">Authentication 켜기 · Username: family</div>
             </div>
             <div>
-              <div className="text-slate-500 mb-0.5">Tracker ID (TID · 2~4글자)</div>
+              <div className="text-slate-500 mb-0.5">Tracker ID (TID · 2글자 권장)</div>
               <div className="font-semibold text-slate-900">
-                가족별 구분자 ({members.map((m) => `${m.name}=${m.tid}`).join(', ')})
+                가족별 2글자 구분자 ({members.map((m) => `${m.name}=${m.tid}`).join(', ')})
               </div>
             </div>
             <div>
-              <div className="text-slate-500 mb-0.5">5분 주기 전송 설정</div>
+              <div className="text-slate-500 mb-0.5">5분 주기 · 배터리 함께 전송</div>
               <div className="font-semibold text-slate-900">
-                Monitoring: Move · locatorInterval: 300초
+                Reporting → 확장 데이터 게시(Publish extended data) 켜기
               </div>
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100">
+            <div className="text-xs font-semibold text-slate-800 mb-2">
+              최근 OwnTracks 수신 기록
+            </div>
+            {recentOwnTracksPackets.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                서버 시작 이후 아직 수신된 OwnTracks 패킷이 없습니다. OwnTracks 앱에서 수동 전송(우측 상단 화살표)을 눌러 연결을 확인해 보세요.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg bg-slate-50/50">
+                {recentOwnTracksPackets.map((pkt, idx) => (
+                  <div
+                    key={`${pkt.receivedAt}-${pkt.tid}-${idx}`}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
+                  >
+                    <div className="flex items-center gap-2 text-slate-800">
+                      <span className="font-semibold">{pkt.memberName}</span>
+                      <span className="font-mono text-[11px] text-slate-500">TID {pkt.tid}</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span className={pkt.hasBattField ? 'text-teal-800 font-medium' : 'text-amber-700'}>
+                        {pkt.hasBattField && typeof pkt.battery === 'number'
+                          ? `배터리 ${pkt.battery}%${pkt.charging ? ' (충전 중)' : ''}`
+                          : '배터리 필드 없음 (확장 데이터 게시 확인)'}
+                      </span>
+                    </div>
+                    <span className="text-slate-400">
+                      {new Date(pkt.receivedAt).toLocaleTimeString('ko-KR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
