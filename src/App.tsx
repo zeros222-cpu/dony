@@ -182,6 +182,21 @@ export default function App() {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           try {
+            let batteryPercent: number | undefined;
+            try {
+              const nav = navigator as Navigator & {
+                getBattery?: () => Promise<{ level: number }>;
+              };
+              if (typeof nav.getBattery === 'function') {
+                const batt = await nav.getBattery();
+                if (typeof batt?.level === 'number' && Number.isFinite(batt.level)) {
+                  batteryPercent = Math.round(batt.level * 100);
+                }
+              }
+            } catch {
+              // Battery API not supported on this browser
+            }
+
             const resp = (await authFetch('/api/location', {
               method: 'POST',
               body: JSON.stringify({
@@ -189,6 +204,7 @@ export default function App() {
                 lat: pos.coords.latitude,
                 lng: pos.coords.longitude,
                 accuracy: pos.coords.accuracy,
+                battery: batteryPercent,
                 source: 'browser',
               }),
             })) as { triggeredAlerts: AlertEvent[]; state: DashboardState };

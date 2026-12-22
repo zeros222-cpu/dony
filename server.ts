@@ -870,17 +870,19 @@ async function startServer(): Promise<void> {
         ? new Date(tstSec * 1000).toISOString()
         : new Date().toISOString();
 
-    const battVal = Number(payload.batt);
-    const accVal = Number(payload.acc);
-    const velVal = Number(payload.vel);
+    const parseOptionalInt = (raw: unknown, min: number, max: number): number | undefined => {
+      if (raw === undefined || raw === null || raw === '') return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : undefined;
+    };
 
     const point: LocationPoint = {
       lat,
       lng,
       timestamp,
-      battery: Number.isFinite(battVal) && battVal >= 0 && battVal <= 100 ? Math.round(battVal) : undefined,
-      accuracy: Number.isFinite(accVal) && accVal >= 0 && accVal <= 10000 ? Math.round(accVal) : undefined,
-      speedKmh: Number.isFinite(velVal) && velVal >= 0 && velVal <= 400 ? Math.round(velVal) : undefined,
+      battery: parseOptionalInt(payload.batt, 0, 100),
+      accuracy: parseOptionalInt(payload.acc, 0, 10000),
+      speedKmh: parseOptionalInt(payload.vel, 0, 400),
       source: 'owntracks',
     };
 
@@ -962,14 +964,33 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const battVal = Number(req.body?.battery);
-    const accVal = Number(req.body?.accuracy);
+    const rawBatt = req.body?.battery;
+    const hasBatt = rawBatt !== undefined && rawBatt !== null && rawBatt !== '';
+    const parsedBatt = hasBatt ? Number(rawBatt) : Number.NaN;
+    const validBatt =
+      Number.isFinite(parsedBatt) && parsedBatt >= 0 && parsedBatt <= 100
+        ? Math.round(parsedBatt)
+        : undefined;
+
+    const rawAcc = req.body?.accuracy;
+    const hasAcc = rawAcc !== undefined && rawAcc !== null && rawAcc !== '';
+    const parsedAcc = hasAcc ? Number(rawAcc) : Number.NaN;
+    const validAcc =
+      Number.isFinite(parsedAcc) && parsedAcc >= 0 && parsedAcc <= 10000
+        ? Math.round(parsedAcc)
+        : 12;
+
     const point: LocationPoint = {
       lat,
       lng,
       timestamp: new Date().toISOString(),
-      battery: Number.isFinite(battVal) && battVal >= 0 && battVal <= 100 ? Math.round(battVal) : member.lastLocation?.battery,
-      accuracy: Number.isFinite(accVal) && accVal >= 0 && accVal <= 10000 ? Math.round(accVal) : 12,
+      battery:
+        validBatt !== undefined
+          ? validBatt
+          : source === 'simulation'
+            ? member.lastLocation?.battery
+            : undefined,
+      accuracy: validAcc,
       speedKmh: 0,
       source,
     };

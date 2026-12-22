@@ -51,16 +51,33 @@ export function ServerSetupView({
     const lat = zone ? zone.lat : 37.5665;
     const lng = zone ? zone.lng : 126.978;
 
-    const payload = {
+    let batteryPercent: number | undefined;
+    try {
+      const nav = navigator as Navigator & {
+        getBattery?: () => Promise<{ level: number }>;
+      };
+      if (typeof nav.getBattery === 'function') {
+        const batt = await nav.getBattery();
+        if (typeof batt?.level === 'number' && Number.isFinite(batt.level)) {
+          batteryPercent = Math.round(batt.level * 100);
+        }
+      }
+    } catch {
+      // Ignore if Battery API is unsupported
+    }
+
+    const payload: Record<string, unknown> = {
       _type: 'location',
       tid: testTid.trim().toUpperCase() || 'MJ',
       lat,
       lon: lng,
-      batt: 87,
       acc: 10,
       vel: 0,
       tst: Math.floor(Date.now() / 1000),
     };
+    if (batteryPercent !== undefined) {
+      payload.batt = batteryPercent;
+    }
 
     try {
       const resp = await fetch('/api/owntracks', {
