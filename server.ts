@@ -69,6 +69,8 @@ const SAFE_HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const sessions = new Map<string, { createdAt: number; expiresAt: number }>();
 const recentOwnTracksPackets: OwnTracksPacketSummary[] = [];
 const MAX_RECENT_OWNTRACKS_PACKETS = 8;
+// Tracks first outside-zone timestamp per "memberId:zoneId" to suppress 1-2s indoor GPS jitter exits
+const pendingZoneExits = new Map<string, number>();
 
 function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -641,7 +643,89 @@ async function ingestMemberLocation(
   point: LocationPoint
 ): Promise<{ member: FamilyMember; triggeredAlerts: AlertEvent[] }> {
   const prevZones = new Set(member.currentZoneIds);
-  const nextZoneIds = computeZonesForPoint(point.lat, point.lng, store.geofences);
+
+  // 1. Filter indoor cell-tower / poor-accuracy GPS spikes that fall within their own error circle
+  if (
+    point.source === 'owntracks' &&
+    typeof point.accuracy === 'number' &&
+    point.accuracy > 150 &&
+    member.lastLocation
+  ) {
+    const jumpDist = haversineMeters(
+      member.lastLocation.lat,
+      member.lastLocation.lng,
+      point.lat,
+      point.lng
+    );
+    if (jumpDist < point.accuracy * 1.5) {
+      // Refresh timestamp & battery only without jumping map pin or firing false zone transitions
+      member.lastLocation = {
+        ...member.lastLocation,
+        timestamp: point.timestamp,
+        battery: point.battery ?? member.lastLocation.battery,
+        batteryCharging: point.batteryCharging ?? member.lastLocation.batteryCharging,
+      };
+      saveStore(store);
+      return { member, triggeredAlerts: [] };
+    }
+  }
+
+  let nextZoneIds: string[];
+
+  if (point.source === 'simulation') {
+    // Click-move test mode stays immediate with no hysteresis/debounce
+    for (const zone of store.geofences) {
+      pendingZoneExits.delete(`${member.id}:${zone.id}`);
+    }
+    nextZoneIds = computeZonesForPoint(point.lat, point.lng, store.geofences);
+  } else {
+    // 2. Real GPS: accuracy-aware hysteresis buffer + exit confirmation to block indoor bounce
+    const pointTimeMs = Date.parse(point.timestamp) || Date.now();
+    const acc = typeof point.accuracy === 'number' ? point.accuracy : 25;
+    nextZoneIds = [];
+
+    for (const zone of store.geofences) {
+      const dist = haversineMeters(point.lat, point.lng, zone.lat, zone.lng);
+      const wasInside = prevZones.has(zone.id);
+      const pendingKey = `${member.id}:${zone.id}`;
+
+      if (!wasInside) {
+        pendingZoneExits.delete(pendingKey);
+        const canTrustEntry = acc <= Math.max(120, zone.radiusMeters);
+        if (canTrustEntry && dist <= zone.radiusMeters) {
+          nextZoneIds.push(zone.id);
+        }
+      } else {
+        // Require exceeding radius + accuracy-aware buffer to treat as outside
+        const exitBuffer = Math.max(40, Math.min(acc, 120));
+        const exitThreshold = zone.radiusMeters + exitBuffer;
+
+        if (dist <= exitThreshold) {
+          pendingZoneExits.delete(pendingKey);
+          nextZoneIds.push(zone.id);
+        } else {
+          // Far outdoor departure with crisp GPS confirms immediately; near-edge drift requires 2nd ping >= 20s later
+          const isClearFarDeparture = acc <= 35 && dist > zone.radiusMeters + 200;
+          const firstOutsideAt = pendingZoneExits.get(pendingKey);
+
+          if (
+            isClearFarDeparture ||
+            (firstOutsideAt !== undefined && pointTimeMs - firstOutsideAt >= 20_000)
+          ) {
+            pendingZoneExits.delete(pendingKey);
+            // Confirmed exit: omit zone.id from nextZoneIds
+          } else {
+            if (firstOutsideAt === undefined) {
+              pendingZoneExits.set(pendingKey, pointTimeMs);
+            }
+            // Hold inside status until exit is confirmed
+            nextZoneIds.push(zone.id);
+          }
+        }
+      }
+    }
+  }
+
   const nextZones = new Set(nextZoneIds);
 
   member.lastLocation = point;
@@ -1136,6 +1220,7 @@ async function startServer(): Promise<void> {
     store.geofences.splice(idx, 1);
     for (const member of store.members) {
       member.currentZoneIds = member.currentZoneIds.filter((id) => id !== removedId);
+      pendingZoneExits.delete(`${member.id}:${removedId}`);
     }
     saveStore(store);
     res.json({ state: buildDashboardState(req) });
